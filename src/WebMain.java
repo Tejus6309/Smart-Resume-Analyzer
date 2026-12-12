@@ -6,6 +6,7 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -14,7 +15,7 @@ import java.util.StringJoiner;
 import java.util.TreeSet;
 
 public class WebMain {
-    private final MemoryStore store = new MemoryStore();
+    private final DatabaseManager store = new DatabaseManager();
     private final LoginService login = new LoginService(store);
     private final SkillExtractor extractor = new SkillExtractor();
     private final Matcher matcher = new Matcher();
@@ -26,6 +27,11 @@ public class WebMain {
     public WebMain(Path webDirectory) throws IOException {
         this.webDirectory = webDirectory;
         page = Files.readString(webDirectory.resolve("index.html"));
+        try {
+            store.initialize();
+        } catch (SQLException error) {
+            throw new IOException("Could not initialize MySQL. Start MySQL, create the database, and check RESUME_DB_* settings.", error);
+        }
     }
 
     public static void main(String[] args) throws IOException {
@@ -105,9 +111,15 @@ public class WebMain {
                 }
             } catch (IllegalArgumentException error) {
                 send(exchange, 400, "text/plain", error.getMessage());
+            } catch (SQLException error) {
+                System.err.println("MySQL error: " + error.getSQLState() + " (" + error.getErrorCode() + ")");
+                send(exchange, 500, "text/plain", "Could not access the database. Check MySQL and try again.");
             } catch (IOException error) {
                 System.err.println(error.getMessage());
                 send(exchange, 500, "text/plain", "Could not read or write a local file. Check the project folder.");
+            } catch (RuntimeException error) {
+                System.err.println("Unexpected request error: " + error.getClass().getSimpleName());
+                send(exchange, 500, "text/plain", "Something went wrong. Please try again.");
             }
         }
     }
@@ -116,9 +128,9 @@ public class WebMain {
         send(exchange, 200, "application/json", json(Map.of("username", username)));
     }
 
-    private String workspace() {
+    private String workspace() throws SQLException {
         var resumes = new ArrayList<Map<String, Object>>();
-        for (Resume resume : store.getResumes()) {
+        for (Resume resume : store.getResumes(extractor)) {
             resumes.add(Map.of("id", resume.getResumeId(), "name", resume.getCandidateName()));
         }
         var jobs = new ArrayList<Map<String, Object>>();
@@ -149,14 +161,14 @@ public class WebMain {
         send(exchange, 200, "text/plain", extracted);
     }
 
-    private void addJob(Map<String, String> form) {
+    private void addJob(Map<String, String> form) throws SQLException {
         String title = required(form, "title", "Job title", 120);
         String company = required(form, "company", "Company", 120);
         String description = required(form, "description", "Job description", 20_000);
         store.insertJob(new Job(0, title, company, description, extractor.extractSkills(description)));
     }
 
-    private String match(Map<String, String> form) {
+    private String match(Map<String, String> form) throws SQLException {
         ArrayList<Job> jobs = store.getJobs();
         if (jobs.isEmpty()) {
             throw new IllegalArgumentException("Add a job before comparing your resume.");
@@ -179,10 +191,13 @@ public class WebMain {
                 "matches", results.stream().map(this::matchData).toList()));
     }
 
-    private Resume selectResume(Map<String, String> form) {
+    private Resume selectResume(Map<String, String> form) throws SQLException {
+        if (form.containsKey("save") && !"yes".equals(form.get("save"))) {
+            throw new IllegalArgumentException("Choose a valid resume saving option.");
+        }
         String saved = form.getOrDefault("saved", "");
         if (!saved.isEmpty()) {
-            Resume resume = store.findResume(savedId(saved));
+            Resume resume = store.findResume(savedId(saved), extractor);
             if (resume == null) {
                 throw new IllegalArgumentException("Choose a saved resume.");
             }
@@ -197,7 +212,7 @@ public class WebMain {
         return resume;
     }
 
-    private String saveReport(Map<String, String> form) throws IOException {
+    private String saveReport(Map<String, String> form) throws IOException, SQLException {
         if (form.getOrDefault("saved", "").equals("0")) {
             return "Saved to " + reports.exportStandalone(required(form, "report", "Report", 16_000));
         }
@@ -211,11 +226,11 @@ public class WebMain {
         return "Added to " + reports.export(matcher.match(resume, job), resume.getResumeId());
     }
 
-    private int savedId(String value) {
+    static int savedId(String value) {
         try {
             int id = Integer.parseInt(value);
             // Web requests use the exact decimal IDs shown in the saved lists.
-            return Integer.toString(id).equals(value) ? id : 0;
+            return id > 0 && Integer.toString(id).equals(value) ? id : 0;
         } catch (NumberFormatException error) {
             return 0;
         }
@@ -233,13 +248,27 @@ public class WebMain {
     }
 
     private Map<String, String> readForm(HttpExchange exchange) throws IOException {
-        String body = new String(readBody(exchange, 1_500_000), StandardCharsets.UTF_8);
+        return parseForm(new String(readBody(exchange, 1_500_000), StandardCharsets.UTF_8));
+    }
+
+    static Map<String, String> parseForm(String body) {
         Map<String, String> form = new HashMap<>();
-        for (String field : body.split("&")) {
+        if (body.isEmpty()) return form;
+        for (String field : body.split("&", -1)) {
             String[] pair = field.split("=", 2);
-            if (pair.length == 2) {
-                form.put(URLDecoder.decode(pair[0], StandardCharsets.UTF_8),
-                         URLDecoder.decode(pair[1], StandardCharsets.UTF_8));
+            if (pair.length != 2 || pair[0].isEmpty()) {
+                throw new IllegalArgumentException("Malformed form submission.");
+            }
+            String key;
+            String value;
+            try {
+                key = URLDecoder.decode(pair[0], StandardCharsets.UTF_8);
+                value = URLDecoder.decode(pair[1], StandardCharsets.UTF_8);
+            } catch (IllegalArgumentException error) {
+                throw new IllegalArgumentException("Malformed form encoding.", error);
+            }
+            if (key.isBlank() || form.putIfAbsent(key, value) != null) {
+                throw new IllegalArgumentException("Invalid or duplicate form field.");
             }
         }
         return form;
@@ -253,7 +282,7 @@ public class WebMain {
         return bytes;
     }
 
-    private String required(Map<String, String> form, String field, String label, int max) {
+    static String required(Map<String, String> form, String field, String label, int max) {
         String value = form.getOrDefault(field, "").strip();
         if (value.isEmpty() || value.length() > max) {
             throw new IllegalArgumentException(label + " must contain 1 to " + max + " characters.");
@@ -262,7 +291,7 @@ public class WebMain {
     }
 
     // These response shapes use strings, numbers, lists and objects only.
-    private static String json(Object value) {
+    static String json(Object value) {
         if (value instanceof Number number) {
             return number.toString();
         }

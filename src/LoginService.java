@@ -2,6 +2,7 @@ import com.sun.net.httpserver.HttpExchange;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HashMap;
@@ -12,21 +13,21 @@ import javax.crypto.spec.PBEKeySpec;
 public class LoginService {
     private static final String COOKIE = "resume_matcher_session";
     private static final int SESSION_SECONDS = 8 * 60 * 60;
-    private final MemoryStore store;
+    private final DatabaseManager store;
     private final SecureRandom random = new SecureRandom();
     // The local HTTP server processes requests on its default single worker.
     private final Map<String, Session> sessions = new HashMap<>();
 
-    public LoginService(MemoryStore store) {
+    public LoginService(DatabaseManager store) {
         this.store = store;
     }
 
-    public String authenticate(String name, String password, boolean register) {
+    public String authenticate(String name, String password, boolean register) throws SQLException {
         String username = name.strip();
 
         if (!username.matches("[a-zA-Z0-9_.-]{3,32}")) {
             throw new IllegalArgumentException("Use 3 to 32 letters, numbers, dots, underscores or hyphens.");
-}
+        }
         if (password.length() < 8 || password.length() > 128 || password.isBlank()) {
             throw new IllegalArgumentException("Use a password with 8 to 128 characters.");
         }
@@ -38,7 +39,7 @@ public class LoginService {
             return username;
         }
 
-        MemoryStore.PasswordRecord record = store.findPassword(username);
+        DatabaseManager.PasswordRecord record = store.findPassword(username);
         byte[] calculated = hash(password, record == null ? new byte[16] : record.salt());
         return record != null && MessageDigest.isEqual(calculated, record.hash()) ? username : "";
     }

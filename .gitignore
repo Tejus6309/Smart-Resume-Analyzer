@@ -5,3 +5,9 @@
 *.class
 /reports/*
 !/reports/.gitkeep
+/.env
+/.env.*
+!/.env.example
+/db.properties
+/data/
+*.log

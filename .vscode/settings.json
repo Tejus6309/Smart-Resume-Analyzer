@@ -1,0 +1,11 @@
+{
+  "java.project.sourcePaths": [
+    "src",
+    "tests"
+  ],
+  "java.project.referencedLibraries": [
+    "lib/*.jar"
+  ],
+  "java.project.outputPath": "out/vscode",
+  "java.configuration.updateBuildConfiguration": "automatic"
+}

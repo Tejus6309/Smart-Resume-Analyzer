@@ -5,7 +5,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 
 public class ReportManager {
-    // IDs restart at 1 each run. A unique run ID prevents mixing different candidates' reports.
+    // Keep report exports grouped by the current server run and resume ID.
     private final String runId = java.util.UUID.randomUUID().toString();
     public Path export(Reportable result, int resumeId) throws IOException {
         Path directory = Path.of("reports");

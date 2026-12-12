@@ -20,6 +20,15 @@ public class ResumeFileReader {
     private static final String STRICT_WORD = "http://purl.oclc.org/ooxml/wordprocessingml/main";
 
     public String read(byte[] bytes, String format) throws IOException {
+        if (bytes == null || bytes.length == 0) {
+            throw new IOException("Choose a non-empty PDF or DOCX file.");
+        }
+        if (bytes.length > MAX_BYTES) {
+            throw new IOException("Choose a PDF or DOCX file up to 5 MB.");
+        }
+        if (format == null) {
+            throw new IOException("Choose a PDF or DOCX file.");
+        }
         String text = switch (format) {
             case "pdf" -> readPdf(bytes);
             case "docx" -> readDocx(bytes);
