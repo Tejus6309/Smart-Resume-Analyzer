@@ -121,3 +121,8 @@ The GitHub workflow runs build, unit and integration verification with an isolat
 | `match_history` | Job-linked match scores, matched/missing skills and UTC timestamps displayed as IST |
 
 JDBC uses parameterized prepared statements and transactions for ranked comparisons. No SQLite database is required.
+
+
+## Academic & technical highlights
+
+Smart Resume Analyzer demonstrates full-stack Java and React integration without heavy backend frameworks, binary document parsing (PDFBox and OOXML), collection-based skill matching, parameterized JDBC transactions, PBKDF2 credential security, and automated unit and database integration testing.
