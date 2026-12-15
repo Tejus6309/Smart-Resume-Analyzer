@@ -35,7 +35,10 @@ docs/                Architecture, test coverage and development evidence
 .github/workflows/   Automated quality checks for GitHub
 ```
 
-See [project documentation](docs/PROJECT_DOCUMENTATION.md), [testing and results](docs/TESTING.md), and [development history](docs/DEVELOPMENT.md).
+See 
+[project documentation](docs/PROJECT_DOCUMENTATION.md) --
+[testing and results](docs/TESTING.md) --
+[development history](docs/DEVELOPMENT.md)
 
 ## Tech Stack
 
