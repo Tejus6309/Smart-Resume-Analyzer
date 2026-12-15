@@ -16,6 +16,7 @@ public class SkillExtractor {
             "React", "Node.js", "Git", "GitHub", "JDBC", "OOP", "Data Structures",
             "Algorithms", "Linux", "MySQL", "SQLite", "Communication", "Problem Solving"
         };
+        
         for (String skill : skills) {
             String literal = Pattern.quote(skill.toLowerCase(Locale.ROOT));
             // A skill may touch punctuation, but not letters, digits, _, + or #.
